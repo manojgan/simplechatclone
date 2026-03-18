@@ -35,13 +35,14 @@ def register_route_frontend_authentication(app):
         # Clear potentially stale cache/user info before starting new login
         session.pop("user", None)
         session.pop("token_cache", None)
+        session.pop("last_activity_epoch", None)
 
         # Use helper to build app (cache not strictly needed here, but consistent)
         msal_app = _build_msal_app()
         
         # Get settings from database, with environment variable fallback
         from functions_settings import get_settings
-        settings = get_settings()
+        settings = get_settings() or {}
         
         # Only use Front Door redirect URL if Front Door is enabled
         if settings.get('enable_front_door', False):
@@ -88,7 +89,7 @@ def register_route_frontend_authentication(app):
 
         # Get settings from database, with environment variable fallback
         from functions_settings import get_settings
-        settings = get_settings()
+        settings = get_settings() or {}
         
         # Only use Front Door redirect URL if Front Door is enabled
         if settings.get('enable_front_door', False):
@@ -121,6 +122,7 @@ def register_route_frontend_authentication(app):
         debug_print(f" [claims] User claims: {result.get('id_token_claims', {})}")
 
         session["user"] = result.get("id_token_claims")
+        session["last_activity_epoch"] = int(time.time())
 
         # --- CRITICAL: Save the entire cache (contains tokens) to session ---
         _save_cache(msal_app.token_cache)
@@ -140,7 +142,7 @@ def register_route_frontend_authentication(app):
         # You might want to store the original destination in the session during /login
         # Get settings from database, with environment variable fallback
         from functions_settings import get_settings
-        settings = get_settings()
+        settings = get_settings() or {}
         
         debug_print(f"HOME_REDIRECT_URL (env): {HOME_REDIRECT_URL}")
         debug_print(f"front_door_url (db): {settings.get('front_door_url')}")
@@ -182,7 +184,7 @@ def register_route_frontend_authentication(app):
 
         # Get settings for redirect URI (same logic as other routes)
         from functions_settings import get_settings
-        settings = get_settings()
+        settings = get_settings() or {}
         
         if settings.get('enable_front_door', False):
             front_door_url = settings.get('front_door_url')
@@ -207,6 +209,39 @@ def register_route_frontend_authentication(app):
 
         return jsonify(result, 200)
 
+    @app.route('/logout/local')
+    @swagger_route(security=get_auth_security())
+    def local_logout():
+        """
+        Clear the local Flask session and redirect to the configured home destination.
+
+        Args:
+            None.
+
+        Returns:
+            Response: A redirect response to the local or Front Door home URL.
+        Raises:
+            None.
+        """
+        session.clear()
+
+        from functions_settings import get_settings
+        settings = get_settings() or {}
+
+        if settings.get('enable_front_door', False):
+            front_door_url = settings.get('front_door_url')
+            if front_door_url:
+                home_url, _ = build_front_door_urls(front_door_url)
+                logout_uri = home_url
+            elif HOME_REDIRECT_URL:
+                logout_uri = HOME_REDIRECT_URL
+            else:
+                logout_uri = url_for('index')
+        else:
+            logout_uri = url_for('index')
+
+        return redirect(logout_uri)
+
     @app.route('/logout')
     @swagger_route(security=get_auth_security())
     def logout():
@@ -219,7 +254,7 @@ def register_route_frontend_authentication(app):
         # MSAL provides a helper for this too, but constructing manually is fine
         # Get settings from database, with environment variable fallback
         from functions_settings import get_settings
-        settings = get_settings()
+        settings = get_settings() or {}
         
         # Only use Front Door redirect URL if Front Door is enabled
         if settings.get('enable_front_door', False):
@@ -231,9 +266,9 @@ def register_route_frontend_authentication(app):
                 # Fall back to environment variable if Front Door is enabled but no URL is set
                 logout_uri = HOME_REDIRECT_URL
             else:
-                logout_uri = url_for('index', _external=True, _scheme='https')
+                logout_uri = url_for('index', _external=True)
         else:
-            logout_uri = url_for('index', _external=True, _scheme='https')
+            logout_uri = url_for('index', _external=True)
         
         print(f"Front Door enabled: {settings.get('enable_front_door', False)}")
         print(f"Front Door URL: {settings.get('front_door_url')}")
