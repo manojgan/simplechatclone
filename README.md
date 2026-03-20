@@ -16,6 +16,24 @@ The application utilizes **Azure Cosmos DB** for storing conversations, metadata
 
 [Detailed deployment Guide](./deployers/bicep/README.md)
 
+### Deployment Runtime Notes
+
+- The repo-provided `azd`, Bicep, Terraform, and Azure CLI deployers are currently **container-based** App Service deployments.
+- For those container deployments, you do **not** need to set an App Service Stack Settings Startup command. The image already starts Gunicorn via [application/single_app/Dockerfile](application/single_app/Dockerfile).
+- If you deploy to **native Python App Service** instead of using the container image, set the App Service Startup command explicitly.
+
+If App Service starts in `application/single_app`:
+
+```bash
+python -m gunicorn -c gunicorn.conf.py app:app
+```
+
+If App Service starts from the repo root:
+
+```bash
+python -m gunicorn -c application/single_app/gunicorn.conf.py --chdir application/single_app app:app
+```
+
 ### Pre-Configuration:
 
 The following procedure must be completed with a user that has permissions to create an application registration in the users Entra tenant. 
@@ -144,6 +162,7 @@ azd up
 - **Metadata Extraction (Optional)**: Apply an AI model (configurable GPT model via Admin Settings) to automatically generate keywords, two-sentence summaries, and infer author/date for uploaded documents. Allows manual override for richer search context.
 - **File Processing Logs (Optional)**: Enable verbose logging for all ingestion pipelines (workspaces and ephemeral chat uploads) to aid in debugging, monitoring, and auditing file processing steps.
 - **Redis Cache (Optional)**: Integrate Azure Cache for Redis to provide a distributed, high-performance session store. This enables true horizontal scaling and high availability by decoupling user sessions from individual app instances.
+- **SQL Database Agents (Optional)**: Connect agents to Azure SQL or other SQL databases through configurable SQL Query and SQL Schema plugins. Database schema is automatically discovered and injected into agent instructions at load time, enabling agents to answer natural language questions by generating and executing SQL queries without requiring users to know table or column names.
 - **Authentication & RBAC**: Secure access via Azure Active Directory (Entra ID) using MSAL. Supports Managed Identities for Azure service authentication, group-based controls, and custom application roles (`Admin`, `User`, `CreateGroup`, `SafetyAdmin`, `FeedbackAdmin`).
 - **Supported File Types**:
 
